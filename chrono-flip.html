@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
+<title>Chrono Garage Flip</title>
+<style>html,body{margin:0;padding:0;background:#000;overflow:hidden}canvas{display:block;margin:0 auto}</style>
+</head>
+<body>
+<canvas id="c" width="240" height="280"></canvas>
+<script>
+/* Old-browser safe (KaiOS): ES5 only, no libraries, no downloads */
+var cv = document.getElementById('c'), g = cv.getContext('2d'), W = 240, H = 280;
+function fit() { var k = Math.min(window.innerWidth / W, window.innerHeight / H) || 1; cv.style.width = Math.floor(W * k) + 'px'; cv.style.height = Math.floor(H * k) + 'px'; }
+window.onresize = fit; fit();
+
+var ERAS = [ { y: 1925, top: 70, acc: 24 }, { y: 1968, top: 130, acc: 42 }, { y: 2022, top: 190, acc: 66 } ];
+var COLS = ['#c81e1e', '#1d5fd0', '#e8c410', '#eeeeee', '#2e8b57'];
+var era = 1, state = 'title', keys = {}, pos, x, speed, time, lap, rivals, best = 0, last = 0;
+var SEG = 200, N = 260, LAPS = 3, curve = [], i;
+for (i = 0; i < N; i++) curve[i] = (i > 25 && i < 65) ? 2.2 : (i > 85 && i < 110) ? -3 : (i > 140 && i < 180) ? 1.6 : (i > 200 && i < 235) ? -2.2 : 0;
+var LEN = N * SEG;
+
+function start() {
+  pos = 0; x = 0; speed = 0; time = -3; lap = 1; state = 'race'; rivals = [];
+  for (var k = 0; k < 5; k++) rivals.push({ d: 500 + k * 450, x: (k % 2 ? 0.45 : -0.45), v: ERAS[era].top * (0.72 + k * 0.035), c: COLS[(k + 1) % 5] });
+}
+
+function name(e) {
+  var k = e.key, c = e.keyCode;
+  if (k === '2' || k === 'ArrowUp' || c === 50 || c === 38) return 'gas';
+  if (k === '8' || k === 'ArrowDown' || c === 56 || c === 40) return 'brake';
+  if (k === '4' || k === 'ArrowLeft' || c === 52 || c === 37) return 'left';
+  if (k === '6' || k === 'ArrowRight' || c === 54 || c === 39) return 'right';
+  if (k === '5' || k === 'Enter' || c === 53 || c === 13) return 'ok';
+  return null;
+}
+document.addEventListener('keydown', function (e) {
+  var n = name(e); if (!n) return; e.preventDefault();
+  if (!keys[n]) {
+    if (state !== 'race') {
+      if (n === 'left') era = (era + 2) % 3;
+      if (n === 'right') era = (era + 1) % 3;
+      if (n === 'ok' || n === 'gas') start();
+    } else if (n === 'ok') state = 'title';
+  }
+  keys[n] = true;
+});
+document.addEventListener('keyup', function (e) { var n = name(e); if (n) keys[n] = false; });
+window.onblur = function () { keys = {}; };
+
+function update(dt) {
+  if (state !== 'race') return;
+  time += dt; if (time < 0) return;
+  var E = ERAS[era], seg = Math.floor(pos / SEG) % N, r = speed / E.top;
+  if (keys.gas) speed += E.acc * dt * (1.15 - r); else speed -= 8 * dt;
+  if (keys.brake) speed -= 90 * dt;
+  if (keys.left) x -= 1.9 * dt * Math.min(1, r * 3);
+  if (keys.right) x += 1.9 * dt * Math.min(1, r * 3);
+  x -= curve[seg] * r * r * 0.45 * dt;
+  if (Math.abs(x) > 1 && speed > E.top * 0.35) speed -= 70 * dt;
+  x = Math.max(-1.7, Math.min(1.7, x));
+  speed = Math.max(0, Math.min(E.top, speed));
+  var step = speed * 16 * dt; pos += step;
+  for (var k = 0; k < rivals.length; k++) {
+    var o = rivals[k]; o.d += o.v * 16 * dt * Math.min(1, time / 4);
+    var gap = o.d - pos;
+    if (gap > -60 && gap < 130 && Math.abs(o.x - x) < 0.42) { speed *= 0.6; pos -= 70; x += x > o.x ? 0.2 : -0.2; }
+  }
+  if (pos >= lap * LEN) { lap++; if (lap > LAPS) { state = 'done'; last = time; if (!best || time < best) best = time; keys = {}; } }
+}
+
+function quad(c, x1, y1, w1, x2, y2, w2) { g.fillStyle = c; g.beginPath(); g.moveTo(x1 - w1, y1); g.lineTo(x1 + w1, y1); g.lineTo(x2 + w2, y2); g.lineTo(x2 - w2, y2); g.closePath(); g.fill(); }
+function car(cx, by, s, col, year) {
+  function R(c, a, b, w, h) { g.fillStyle = c; g.fillRect(Math.round(cx + a * s), Math.round(by + b * s), Math.ceil(w * s), Math.ceil(h * s)); }
+  R('rgba(0,0,0,.35)', -30, -4, 60, 7);
+  R('#111', -29, -14, 11, 15); R('#111', 18, -14, 11, 15);
+  if (year < 1940) {
+    R(col, -18, -30, 36, 22); R('#222', -15, -45, 30, 16); R('#9cc3d8', -11, -42, 22, 9); R(col, -28, -18, 11, 6); R(col, 17, -18, 11, 6); R('#d33', -13, -16, 6, 5);
+  } else {
+    var low = year > 2000;
+    R(col, -27, -24, 54, 17); R(col, -23, -28, 46, 5);
+    g.fillStyle = col; g.beginPath(); g.moveTo(cx - 22 * s, by - 27 * s); g.lineTo(cx - 15 * s, by - (low ? 40 : 44) * s); g.lineTo(cx + 15 * s, by - (low ? 40 : 44) * s); g.lineTo(cx + 22 * s, by - 27 * s); g.fill();
+    R('#17242e', -14, low ? -37 : -41, 28, low ? 10 : 13);
+    if (low) R('#ff2a1a', -24, -23, 48, 3); else { R('#ff2a1a', -24, -23, 10, 6); R('#ff2a1a', 14, -23, 10, 6); }
+    R('#eee', -8, -17, 16, 6); R('#222', -27, -10, 54, 4);
+  }
+}
+
+function draw() {
+  var year = ERAS[era].y, p = state === 'title' ? 0 : pos, cx0 = state === 'title' ? 0 : x;
+  g.fillStyle = year < 1940 ? '#d9c9a0' : '#7ec0ee'; g.fillRect(0, 0, W, 120);
+  g.fillStyle = '#7d8f9c'; g.beginPath(); g.moveTo(0, 120); g.lineTo(50, 85); g.lineTo(95, 112); g.lineTo(160, 78); g.lineTo(240, 120); g.fill();
+  var base = Math.floor(p / SEG), frac = (p % SEG) / SEG, dx = 0, off = 0, pts = [], n;
+  for (n = 0; n < 30; n++) {
+    var z = (n + 1 - frac) * SEG, s = 260 / (z + 60);
+    pts.push({ s: s, y: 118 + s * 37, x: W / 2 + off * s * 0.3 - cx0 * s * 34, w: s * 34 });
+    dx += curve[(base + n) % N]; off += dx;
+  }
+  g.fillStyle = '#47a042'; g.fillRect(0, 118, W, H - 118);
+  quad('#5c5f63', W / 2 - cx0 * 4.38 * 34, H, 4.38 * 34, pts[0].x, pts[0].y + 1, pts[0].w);
+  for (n = 28; n >= 0; n--) {
+    var a = pts[n], b = pts[n + 1], id = (base + n) % N, alt = Math.floor(id / 2) % 2;
+    g.fillStyle = alt ? '#3f8f3a' : '#47a042'; g.fillRect(0, Math.floor(b.y), W, Math.ceil(a.y - b.y) + 1);
+    quad(alt ? '#d22' : '#eee', a.x, a.y + 0.5, a.w * 1.14, b.x, b.y, b.w * 1.14);
+    quad(id < 2 ? '#fff' : alt ? '#55585c' : '#5c5f63', a.x, a.y + 0.5, a.w, b.x, b.y, b.w);
+    if (alt) quad('#eee', a.x, a.y + 0.5, a.w * 0.02, b.x, b.y, b.w * 0.02);
+  }
+  if (state !== 'title') {
+    rivals.slice().sort(function (m, o) { return o.d - m.d; }).forEach(function (o) {
+      var gap = o.d - pos; if (gap < -100 || gap > 4800) return;
+      var z = gap + 180, s = 260 / (z + 60), f = Math.max(0, (z / SEG) - 1 + frac), k = Math.min(28, Math.floor(f)), t = Math.min(1, f - k), a = pts[k], b = pts[k + 1];
+      var sx = a.x + (b.x - a.x) * t, sy = a.y + (b.y - a.y) * t, w = a.w + (b.w - a.w) * t;
+      car(sx + o.x * w, sy, w / 90, o.c, year);
+    });
+  }
+  car(W / 2 + (keys.left ? -3 : keys.right ? 3 : 0), 262, 1.25, COLS[0], year);
+  g.textAlign = 'center';
+  function text(t, tx, y, size, c) { g.font = 'bold ' + size + 'px sans-serif'; g.fillStyle = '#000'; g.fillText(t, tx + 1, y + 1); g.fillStyle = c || '#fff'; g.fillText(t, tx, y); }
+  if (state === 'title') {
+    g.fillStyle = 'rgba(0,0,0,.65)'; g.fillRect(12, 18, 216, 168);
+    text('CHRONO GARAGE', 120, 46, 20, '#f3b64a');
+    text('<  ' + year + '  >', 120, 78, 22);
+    text('4 / 6 : pick year', 120, 100, 13);
+    text('2 : gas     8 : brake', 120, 128, 13);
+    text('4 : left     6 : right', 120, 146, 13);
+    text('PRESS 5 TO RACE', 120, 174, 16, '#7fe37f');
+    return;
+  }
+  var place = 1, k; for (k = 0; k < rivals.length; k++) if (rivals[k].d > pos) place++;
+  g.textAlign = 'left'; text(Math.round(speed) + ' mph', 8, 18, 15);
+  g.textAlign = 'right'; text('LAP ' + Math.min(lap, LAPS) + '/' + LAPS, 232, 18, 15); text('P' + place + '/6', 232, 36, 15);
+  g.textAlign = 'center';
+  if (time < 0) text(String(Math.ceil(-time)), 120, 100, 48, '#f3b64a');
+  else if (time < 1) text('GO!', 120, 100, 48, '#7fe37f');
+  if (state === 'done') {
+    g.fillStyle = 'rgba(0,0,0,.7)'; g.fillRect(20, 50, 200, 110);
+    text('FINISHED P' + place, 120, 82, 20, '#f3b64a'); text(last.toFixed(1) + ' s   best ' + best.toFixed(1), 120, 110, 14); text('5 : race again', 120, 140, 14, '#7fe37f');
+  }
+}
+
+var then = Date.now();
+var raf = window.requestAnimationFrame || function (f) { setTimeout(f, 33); };
+function loop() { var now = Date.now(), dt = Math.min(0.1, (now - then) / 1000); then = now; update(dt); draw(); raf(loop); }
+loop();
+</script>
+</body>
+</html>
